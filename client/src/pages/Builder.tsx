@@ -5,6 +5,8 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   Image as ImageIcon,
@@ -21,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SiteRenderer } from "@/components/SiteRenderer";
 import { trpc } from "@/_core/trpc";
+import { publicUrl } from "@/_core/public-url";
 import {
   ALL_KINDS,
   SECTION_LABELS,
@@ -69,6 +72,7 @@ export default function Builder() {
   const [editing, setEditing] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const chatEnd = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -156,6 +160,17 @@ export default function Builder() {
     }
   };
 
+  const copyLink = async () => {
+    const url = publicUrl(`/s/${id}`);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      window.prompt("Copy your site link:", url);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   const doExport = async () => {
     setExporting(true);
     try {
@@ -235,6 +250,10 @@ export default function Builder() {
           <Button size="sm" variant="outline" className="gap-1.5 rounded-full border-border bg-card" onClick={doExport} disabled={exporting}>
             {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">Export HTML</span>
+          </Button>
+          <Button size="sm" variant="outline" className="gap-1.5 rounded-full border-border bg-card" onClick={copyLink}>
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{copied ? "Copied" : "Copy link"}</span>
           </Button>
           <Link to={`/sites/${id}/preview`}>
             <Button size="sm" className="gap-1.5 rounded-full px-4">
