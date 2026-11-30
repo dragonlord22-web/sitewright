@@ -6,9 +6,9 @@ import type { SectionKind } from "@shared/sitewright";
 
 // Public page for a built site: the site only, no builder toolbar.
 // Share this link: /s/<site id>
-export default function Published() {
+export default function Published({ refOverride }: { refOverride?: string }) {
   const params = useParams<{ id: string }>();
-  const ref = params.id ?? "";
+  const ref = refOverride ?? params.id ?? "";
   const data = trpc.sites.byRef.useQuery({ ref }, { enabled: ref.length >= 8, refetchOnWindowFocus: false });
 
   if (data.isLoading) {

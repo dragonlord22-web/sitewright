@@ -7,6 +7,7 @@ import { TRPCError } from "@trpc/server";
 import { router, publicProcedure } from "./_core/trpc";
 import { storageCommit, storageDeleteAnonymous, storagePutUrl, StorageError } from "./_core/storage";
 import * as q from "./db";
+import { env } from "./_core/env";
 import { runAssistant, generateDraft, assistantMode } from "./services/assistant";
 import {
   ALL_KINDS,
@@ -61,6 +62,9 @@ const sitesRouter = router({
     ]);
     return { site, sections: sectionRows, assets: assetRows, messages: messageRows };
   }),
+
+  // When HOME_SITE is set (a site link ref), the root address shows that site only.
+  homeRef: publicProcedure.query(() => ({ ref: env.config("HOME_SITE", "") })),
 
   // Public page lookup. ref is a full id, or "<name-slug>-<first 8 id chars>".
   byRef: publicProcedure
