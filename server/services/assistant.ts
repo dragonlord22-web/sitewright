@@ -102,7 +102,11 @@ async function callModel(input: AssistantInput): Promise<Partial<InstructionResu
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      console.error(`[assistant] model call failed: ${res.status} ${baseUrl} model=${model} ${detail}`);
+      return null;
+    }
     const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const raw = json.choices?.[0]?.message?.content;
     if (!raw) return null;
@@ -116,7 +120,8 @@ async function callModel(input: AssistantInput): Promise<Partial<InstructionResu
       out.sections = parsed.sections as DraftSection[];
     }
     return out;
-  } catch {
+  } catch (err) {
+    console.error("[assistant] model call error", err);
     return null;
   } finally {
     clearTimeout(timer);
