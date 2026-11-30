@@ -66,10 +66,12 @@ Rules:
 async function callModel(input: AssistantInput): Promise<Partial<InstructionResult> | null> {
   let key: string;
   let model: string;
+  let baseUrl: string;
   try {
     const env = await readEnv();
     key = env.secret("OPENAI_API_KEY");
     model = env.config("OPENAI_MODEL", "gpt-4o-mini");
+    baseUrl = env.config("OPENAI_BASE_URL", "https://api.openai.com/v1").replace(/\/+$/, "");
   } catch {
     return null;
   }
@@ -94,7 +96,7 @@ async function callModel(input: AssistantInput): Promise<Partial<InstructionResu
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
       body: JSON.stringify(body),
