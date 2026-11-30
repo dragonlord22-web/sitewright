@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { useParams } from "wouter";
 import { SiteRenderer } from "@/components/SiteRenderer";
@@ -10,6 +11,16 @@ export default function Published({ refOverride }: { refOverride?: string }) {
   const params = useParams<{ id: string }>();
   const ref = refOverride ?? params.id ?? "";
   const data = trpc.sites.byRef.useQuery({ ref }, { enabled: ref.length >= 8, refetchOnWindowFocus: false });
+
+  const siteName = data.data?.site.name;
+  useEffect(() => {
+    if (!siteName) return;
+    const before = document.title;
+    document.title = siteName;
+    return () => {
+      document.title = before;
+    };
+  }, [siteName]);
 
   if (data.isLoading) {
     return (
