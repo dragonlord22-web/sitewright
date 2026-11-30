@@ -21,6 +21,15 @@ export async function getSite(id: string) {
   return row ?? null;
 }
 
+export async function getSiteByIdPrefix(prefix: string) {
+  const [row] = await db
+    .select()
+    .from(sites)
+    .where(sql`${sites.id}::text like ${prefix.toLowerCase() + "%"}`)
+    .limit(1);
+  return row ?? null;
+}
+
 export async function createSite(input: { name: string; brief: Brief; theme: Theme }) {
   const [row] = await db
     .insert(sites)

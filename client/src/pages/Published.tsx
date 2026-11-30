@@ -8,8 +8,8 @@ import type { SectionKind } from "@shared/sitewright";
 // Share this link: /s/<site id>
 export default function Published() {
   const params = useParams<{ id: string }>();
-  const id = params.id ?? "";
-  const data = trpc.sites.get.useQuery({ id }, { enabled: !!id, refetchOnWindowFocus: false });
+  const ref = params.id ?? "";
+  const data = trpc.sites.byRef.useQuery({ ref }, { enabled: ref.length >= 8, refetchOnWindowFocus: false });
 
   if (data.isLoading) {
     return (

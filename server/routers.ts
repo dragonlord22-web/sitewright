@@ -62,6 +62,25 @@ const sitesRouter = router({
     return { site, sections: sectionRows, assets: assetRows, messages: messageRows };
   }),
 
+  // Public page lookup. ref is a full id, or "<name-slug>-<first 8 id chars>".
+  byRef: publicProcedure
+    .input(z.object({ ref: z.string().min(8).max(200) }))
+    .query(async ({ input }) => {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.ref);
+      const tail = input.ref.match(/([0-9a-f]{8})$/i)?.[1];
+      const site = isUuid
+        ? await q.getSite(input.ref)
+        : tail
+          ? await q.getSiteByIdPrefix(tail)
+          : null;
+      if (!site) throw new TRPCError({ code: "NOT_FOUND", message: "Site not found" });
+      const [sectionRows, assetRows] = await Promise.all([
+        q.listSections(site.id),
+        q.listAssets(site.id),
+      ]);
+      return { site, sections: sectionRows, assets: assetRows };
+    }),
+
   // Create a site from a brief and generate its first draft in one go.
   create: publicProcedure
     .input(z.object({ brief: briefSchema }))

@@ -161,7 +161,15 @@ export default function Builder() {
   };
 
   const copyLink = async () => {
-    const url = publicUrl(`/s/${id}`);
+    const slug =
+      (site?.name ?? "")
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40)
+        .replace(/-+$/, "") || "site";
+    const url = publicUrl(`/s/${slug}-${id.slice(0, 8)}`);
     try {
       await navigator.clipboard.writeText(url);
     } catch {
