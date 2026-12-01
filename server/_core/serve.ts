@@ -54,8 +54,41 @@ export function cacheControlFor(file: string, hashed: Set<string> | null): strin
   return hashed.has(path.normalize(file)) ? IMMUTABLE : REVALIDATE;
 }
 
+const esc = (v: string) =>
+  v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// Link previews (WhatsApp, X, Slack) read the raw HTML and never run scripts, so
+// a published site needs its own title and description in the served head.
+export function withSiteMeta(html: string, name: string, description: string): string {
+  const t = esc(name);
+  const d = esc(description);
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${t}</title>`)
+    .replace(
+      /<meta name="description"[^>]*>/,
+      `<meta name="description" content="${d}" />\n    <meta property="og:type" content="website" />\n    <meta property="og:title" content="${t}" />\n    <meta property="og:description" content="${d}" />\n    <meta name="twitter:card" content="summary" />`,
+    );
+}
+
 export function mountClient(app: Hono): void {
   if (!env.isProd) return;
+  // Published site pages: serve index.html with that site's own head tags.
+  app.get("/s/:ref", async (c, next) => {
+    try {
+      const ref = c.req.param("ref");
+      const q = await import("../db");
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
+      const tail = ref.match(/([0-9a-f]{8})$/i)?.[1];
+      const site = isUuid ? await q.getSite(ref) : tail ? await q.getSiteByIdPrefix(tail) : null;
+      if (!site) return next();
+      const html = await readFile(path.resolve(PUBLIC_DIR, "index.html"), "utf-8");
+      const desc = (site.brief?.whatItDoes ?? "").slice(0, 160) || site.name;
+      c.header("Cache-Control", REVALIDATE);
+      return c.html(withSiteMeta(html, site.name, desc));
+    } catch {
+      return next();
+    }
+  });
   // serveStatic builds its Response before it calls onFound and returns that
   // object, so a c.header() inside onFound never reaches the client. onFound
   // only names the file; the header goes on the Response serveStatic returns.
