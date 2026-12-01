@@ -53,10 +53,21 @@ Shape:
   "name": "optional new site name",
   "brief": { "businessName": "", "whatItDoes": "", "audience": "", "tone": "warm|bold|minimal|playful|premium", "style": "" },
   "theme": { "paletteId": "ember|midnight|sage|cobalt|rose|sand", "bg": "#hex", "ink": "#hex", "accent": "#hex", "muted": "#hex", "fontPairing": "serif-sans|sans-sans", "radius": 10 },
-  "sections": [ { "kind": "hero|about|features|gallery|testimonials|pricing|cta|contact", "content": { "eyebrow": "", "heading": "", "subheading": "", "body": "", "ctaLabel": "", "items": [ { "title": "", "body": "", "meta": "" } ] } } ]
+  "sections": [ { "kind": "hero|about|stats|features|process|products|gallery|video|team|testimonials|pricing|faq|cta|contact", "content": { "eyebrow": "", "heading": "", "subheading": "", "body": "", "ctaLabel": "", "url": "", "items": [ { "title": "", "body": "", "meta": "" } ] } } ]
 }
 
+How each kind uses "items":
+- stats: title = the figure (for example "12 years"), body = what it counts
+- process: title = step name, body = what happens
+- products: title = product name, meta = price, body = one line
+- team: title = name, meta = role, body = one line
+- faq: title = the question, body = the answer
+- pricing: title = plan name, meta = price, body = what is included
+- features, testimonials (title = person, meta = role, body = quote), contact: as named
+A "video" section uses "url" for a YouTube, Vimeo or .mp4 link. Never invent a link.
+
 Rules:
+- For a first draft, aim for 9 to 12 sections that suit THIS business: hero, about, stats, features, process, then the kinds that fit (products for a shop, team for a firm, pricing for services), then gallery, testimonials, faq, cta, contact. Write 3 to 6 items where a section has items.
 - Only include the keys you actually changed. Omit everything else.
 - If you return "sections", return the COMPLETE ordered list, not a fragment.
 - Keep copy concrete and specific to the brief. No lorem ipsum, no "unlock your potential".

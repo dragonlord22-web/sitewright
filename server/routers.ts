@@ -34,6 +34,7 @@ const contentSchema = z.object({
   subheading: z.string().optional(),
   body: z.string().optional(),
   ctaLabel: z.string().optional(),
+  url: z.string().max(500).optional(),
   items: z
     .array(z.object({ title: z.string(), body: z.string().optional(), meta: z.string().optional() }))
     .optional(),

@@ -1,3 +1,4 @@
+import { anchorId, navLinks, videoSource } from "@shared/sitewright";
 import type { Asset, Brief, SectionContent, SectionKind, Theme } from "@shared/sitewright";
 
 // The live canvas. Deliberately mirrors renderSiteHtml() in shared/sitewright.ts
@@ -37,6 +38,7 @@ export function SiteRenderer({
   const h1 = compact ? "clamp(30px, 4.4vw, 46px)" : "clamp(40px, 6vw, 68px)";
   const h2 = compact ? "clamp(22px, 2.8vw, 30px)" : "clamp(26px, 3.4vw, 38px)";
   const gallery = assets.filter((a) => a.url);
+  const links = navLinks(sections);
 
   const H2 = ({ children }: { children?: string }) =>
     children ? (
@@ -229,6 +231,108 @@ export function SiteRenderer({
             </div>
           </section>
         );
+      case "stats":
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <div style={{ ...grid, gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
+              {(c.items ?? []).map((i, n) => (
+                <div key={n}>
+                  <p style={{ fontFamily: f.display, fontSize: compact ? 34 : 48, fontWeight: 600, lineHeight: 1.1, margin: "0 0 6px", color: t.accent }}>
+                    {i.title}
+                  </p>
+                  {i.body && <p style={{ color: t.muted, margin: 0, fontSize: 15 }}>{i.body}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      case "process":
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <Lede>{c.subheading}</Lede>
+            <div style={grid}>
+              {(c.items ?? []).map((i, n) => (
+                <div key={n} style={card}>
+                  <p style={{ fontFamily: f.display, fontSize: 28, fontWeight: 600, color: t.accent, margin: "0 0 8px" }}>{String(n + 1).padStart(2, "0")}</p>
+                  <h3 style={{ fontFamily: f.display, fontWeight: 600, fontSize: 19, margin: "0 0 10px" }}>{i.title}</h3>
+                  {i.body && <p style={{ color: t.muted, margin: 0, fontSize: 15 }}>{i.body}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      case "products":
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <Lede>{c.subheading}</Lede>
+            <div style={grid}>
+              {(c.items ?? []).map((i, n) => (
+                <div key={n} style={card}>
+                  <h3 style={{ fontFamily: f.display, fontWeight: 600, fontSize: 19, margin: "0 0 6px" }}>{i.title}</h3>
+                  {i.meta && <p style={{ fontFamily: f.display, fontSize: 22, color: t.accent, margin: "4px 0 10px" }}>{i.meta}</p>}
+                  {i.body && <p style={{ color: t.muted, margin: 0, fontSize: 15 }}>{i.body}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      case "team":
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <Lede>{c.subheading}</Lede>
+            <div style={grid}>
+              {(c.items ?? []).map((i, n) => (
+                <div key={n} style={card}>
+                  <h3 style={{ fontFamily: f.display, fontWeight: 600, fontSize: 19, margin: "0 0 4px" }}>{i.title}</h3>
+                  {i.meta && <p style={{ color: t.accent, fontSize: 13, fontWeight: 600, margin: "0 0 10px" }}>{i.meta}</p>}
+                  {i.body && <p style={{ color: t.muted, margin: 0, fontSize: 15 }}>{i.body}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      case "faq":
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <div style={{ marginTop: 24, maxWidth: 720 }}>
+              {(c.items ?? []).map((i, n) => (
+                <details key={n} style={{ borderBottom: `1px solid color-mix(in srgb, ${t.ink} 12%, transparent)`, padding: "14px 0" }}>
+                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 17 }}>{i.title}</summary>
+                  {i.body && <p style={{ color: t.muted, margin: "10px 0 0" }}>{i.body}</p>}
+                </details>
+              ))}
+            </div>
+          </section>
+        );
+      case "video": {
+        const v = videoSource(c.url);
+        return (
+          <section key={s.id} style={base}>
+            <H2>{c.heading}</H2>
+            <Lede>{c.body}</Lede>
+            {v?.type === "frame" ? (
+              <div style={{ position: "relative", paddingBottom: "56.25%", height: 0, marginTop: 24 }}>
+                <iframe
+                  src={v.src}
+                  title={c.heading ?? "Video"}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, borderRadius: t.radius }}
+                />
+              </div>
+            ) : v?.type === "file" ? (
+              <video src={v.src} controls style={{ width: "100%", marginTop: 24, borderRadius: t.radius }} />
+            ) : (
+              <p style={{ color: t.muted, fontStyle: "italic", marginTop: 20 }}>Add a video link in the section editor.</p>
+            )}
+          </section>
+        );
+      }
       default:
         return null;
     }
@@ -247,7 +351,45 @@ export function SiteRenderer({
       }}
     >
       <div style={{ maxWidth: 1040, margin: "0 auto", padding: "0 28px" }}>
-        {sections.map(block)}
+        {links.length > 0 && (
+          <nav
+            style={{
+              position: "sticky",
+              top: 0,
+              zIndex: 5,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+              flexWrap: "wrap",
+              padding: "14px 0",
+              background: t.bg,
+              borderBottom: `1px solid color-mix(in srgb, ${t.ink} 10%, transparent)`,
+            }}
+          >
+            <strong style={{ fontFamily: f.display, fontSize: 18 }}>{name}</strong>
+            <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 14 }}>
+              {links.map((l) => (
+                <a
+                  key={l.id}
+                  href={`#${l.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById(l.id)?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  style={{ color: t.muted, textDecoration: "none" }}
+                >
+                  {l.label}
+                </a>
+              ))}
+            </div>
+          </nav>
+        )}
+        {sections.map((s) => (
+          <div key={s.id} id={anchorId(s.kind)} style={{ scrollMarginTop: 60 }}>
+            {block(s)}
+          </div>
+        ))}
         <footer
           style={{
             padding: "40px 0 60px",

@@ -634,7 +634,7 @@ function SectionEditor({
 
   return (
     <div className="space-y-2 border-t border-border p-2.5">
-      {(["eyebrow", "heading", "subheading", "ctaLabel"] as const).map((k) =>
+      {(["eyebrow", "heading", "subheading", "ctaLabel", "url"] as const).map((k) =>
         c[k] !== undefined ? (
           <div key={k}>
             <label className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{k}</label>

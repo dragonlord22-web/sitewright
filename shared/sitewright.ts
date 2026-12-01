@@ -31,7 +31,13 @@ export type SectionKind =
   | "testimonials"
   | "pricing"
   | "cta"
-  | "contact";
+  | "contact"
+  | "stats"
+  | "process"
+  | "products"
+  | "team"
+  | "faq"
+  | "video";
 
 export interface SectionItem {
   title: string;
@@ -45,6 +51,8 @@ export interface SectionContent {
   subheading?: string;
   body?: string;
   ctaLabel?: string;
+  /** Video sections: a YouTube, Vimeo or direct .mp4 link. */
+  url?: string;
   items?: SectionItem[];
 }
 
@@ -137,18 +145,77 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
   pricing: "Pricing",
   cta: "Call to action",
   contact: "Contact",
+  stats: "Numbers",
+  process: "How it works",
+  products: "Products",
+  team: "Team",
+  faq: "FAQ",
+  video: "Video",
 };
 
 export const ALL_KINDS: SectionKind[] = [
   "hero",
   "about",
+  "stats",
   "features",
+  "process",
+  "products",
   "gallery",
+  "video",
+  "team",
   "testimonials",
   "pricing",
+  "faq",
   "cta",
   "contact",
 ];
+
+// ── Navigation and video helpers (shared by the canvas and the export) ──────
+
+const NAV_LABELS: Partial<Record<SectionKind, string>> = {
+  about: "About",
+  features: "What we do",
+  process: "How it works",
+  products: "Products",
+  gallery: "Gallery",
+  team: "Team",
+  testimonials: "Reviews",
+  pricing: "Pricing",
+  faq: "FAQ",
+  contact: "Contact",
+};
+
+/** The id each section carries, so menu links can jump to it. */
+export function anchorId(kind: SectionKind): string {
+  return kind === "contact" ? "contact" : `sec-${kind}`;
+}
+
+/** Up to six menu links, in page order, for the sections the page has. */
+export function navLinks(sections: { kind: SectionKind }[]): { id: string; label: string }[] {
+  const out: { id: string; label: string }[] = [];
+  for (const s of sections) {
+    const label = NAV_LABELS[s.kind];
+    if (label && !out.some((o) => o.label === label)) out.push({ id: anchorId(s.kind), label });
+  }
+  // Keep Contact in the menu even on long pages.
+  const contact = out.find((o) => o.id === "contact");
+  const rest = out.filter((o) => o.id !== "contact").slice(0, contact ? 5 : 6);
+  return contact ? [...rest, contact] : rest;
+}
+
+export type VideoSource = { type: "frame"; src: string } | { type: "file"; src: string };
+
+/** Turns a pasted link into something a page can embed, or null if unsupported. */
+export function videoSource(url: string | undefined): VideoSource | null {
+  const u = (url ?? "").trim();
+  if (!u) return null;
+  const yt = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/))([\w-]{11})/);
+  if (yt) return { type: "frame", src: `https://www.youtube.com/embed/${yt[1]}` };
+  const vm = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vm) return { type: "frame", src: `https://player.vimeo.com/video/${vm[1]}` };
+  if (/^https?:\/\/.+\.(mp4|webm|ogg)(\?.*)?$/i.test(u)) return { type: "file", src: u };
+  return null;
+}
 
 // ── Copy helpers ────────────────────────────────────────────────────────────
 
@@ -219,7 +286,7 @@ export interface Draft {
   sections: DraftSection[];
 }
 
-export function draftSite(brief: Brief): Draft {
+function buildLibrary(brief: Brief) {
   const name = brief.businessName.trim() || "Untitled site";
   const what = stripEnd(brief.whatItDoes) || "We make something people love";
   const audience = stripEnd(brief.audience) || "people like you";
@@ -304,12 +371,116 @@ export function draftSite(brief: Brief): Draft {
     },
   ];
 
-  return { name, theme: themeFromPalette(palette), sections };
+  const extra: DraftSection[] = [
+    {
+      kind: "stats",
+      content: {
+        heading: "In numbers",
+        items: [
+          { title: "0+", body: "Customers served. Replace with your real number." },
+          { title: "0", body: "Years in business. Replace with yours." },
+          { title: "0%", body: "Add a figure you are proud of." },
+        ],
+      },
+    },
+    {
+      kind: "process",
+      content: {
+        heading: "How it works",
+        subheading: filler,
+        items: [
+          { title: "Tell us what you need", body: `Reach out with a few details. ${cap(audience)} are our focus, so we start by listening.` },
+          { title: "We get to work", body: sentence(what) },
+          { title: "You get the result", body: "We check in, adjust, and hand over something you are happy with." },
+        ],
+      },
+    },
+    {
+      kind: "pricing",
+      content: {
+        heading: "Simple pricing",
+        subheading: "Placeholders. Replace with your real plans and prices.",
+        items: [
+          { title: "Starter", meta: "Price", body: "Who it suits and what is included." },
+          { title: "Standard", meta: "Price", body: "Who it suits and what is included." },
+          { title: "Premium", meta: "Price", body: "Who it suits and what is included." },
+        ],
+      },
+    },
+    {
+      kind: "products",
+      content: {
+        heading: "What we offer",
+        subheading: "Placeholders. Replace with your real products, prices and descriptions.",
+        items: [
+          { title: "Product name", meta: "Price", body: "Describe it in one sentence." },
+          { title: "Product name", meta: "Price", body: "Describe it in one sentence." },
+          { title: "Product name", meta: "Price", body: "Describe it in one sentence." },
+        ],
+      },
+    },
+    {
+      kind: "team",
+      content: {
+        heading: `The people behind ${name}`,
+        subheading: "Placeholders. Add the real people on your team.",
+        items: [
+          { title: "Name", meta: "Role", body: "One line about them." },
+          { title: "Name", meta: "Role", body: "One line about them." },
+          { title: "Name", meta: "Role", body: "One line about them." },
+        ],
+      },
+    },
+    {
+      kind: "faq",
+      content: {
+        heading: "Questions people ask",
+        items: [
+          { title: "How do I get started?", body: "Get in touch and tell us what you need. We reply with next steps." },
+          { title: "How long does it take?", body: "Replace this with your real timing." },
+          { title: "What does it cost?", body: "Replace this with your real prices or how you quote." },
+        ],
+      },
+    },
+    {
+      kind: "video",
+      content: {
+        heading: "See it in action",
+        body: "Paste a YouTube, Vimeo or .mp4 link below.",
+        url: "",
+      },
+    },
+  ];
+  const library = [...sections, ...extra];
+  const sells = /\b(sell|sells|selling|shop|store|products?|catalog(?:ue)?|menu|order|boutique|retail|wear|clothes|fashion)\b/i.test(
+    `${brief.whatItDoes} ${brief.style}`,
+  );
+  const order: SectionKind[] = [
+    "hero",
+    "about",
+    "stats",
+    "features",
+    "process",
+    ...(sells ? (["products"] as SectionKind[]) : []),
+    "gallery",
+    "testimonials",
+    "faq",
+    "cta",
+    "contact",
+  ];
+  return { name, theme: themeFromPalette(palette), library, order };
 }
 
+export function draftSite(brief: Brief): Draft {
+  const { name, theme, library, order } = buildLibrary(brief);
+  const sections = order.map((k) => library.find((x) => x.kind === k)).filter((x): x is DraftSection => !!x);
+  return { name, theme, sections };
+}
+
+// Every kind has starter content, even the ones the first draft leaves out.
 export function sectionForKind(kind: SectionKind, brief: Brief): SectionContent {
-  const draft = draftSite(brief);
-  return draft.sections.find((s) => s.kind === kind)?.content ?? { heading: SECTION_LABELS[kind] };
+  const found = buildLibrary(brief).library.find((s) => s.kind === kind)?.content;
+  return found ?? { heading: SECTION_LABELS[kind] };
 }
 
 // ── Instruction engine ──────────────────────────────────────────────────────
@@ -323,6 +494,12 @@ const KIND_WORDS: [RegExp, SectionKind][] = [
   [/\bpricing\b|\bprices?\b|\bplans?\b|\btiers?\b/, "pricing"],
   [/\bcta\b|\bcall to action\b/, "cta"],
   [/\bcontact\b|\bget in touch\b/, "contact"],
+  [/\bstats?\b|\bnumbers?\b|\bmetrics?\b|\bfigures?\b/, "stats"],
+  [/\bprocess\b|\bsteps?\b|\bhow it works\b/, "process"],
+  [/\bproducts?\b|\bcatalog(?:ue)?\b|\bshop\b|\bstore\b|\bmenu\b/, "products"],
+  [/\bteam\b|\bstaff\b|\bfounders?\b/, "team"],
+  [/\bfaqs?\b|\bfrequently asked\b|\bquestions\b/, "faq"],
+  [/\bvideos?\b|\bfilm\b/, "video"],
 ];
 
 function findKind(text: string): SectionKind | null {
@@ -611,7 +788,7 @@ export function renderSiteHtml(site: { name: string; theme: Theme; brief: Brief 
   ${c.ctaLabel ? `<a class="btn" href="#contact">${esc(c.ctaLabel)}</a>` : ""}
 </section>`;
       case "contact":
-        return `<section class="contact" id="contact">
+        return `<section class="contact">
   ${h}
   ${c.body ? `<p class="lede">${esc(c.body)}</p>` : ""}
   <div class="grid">
@@ -620,10 +797,88 @@ export function renderSiteHtml(site: { name: string; theme: Theme; brief: Brief 
       .join("\n    ")}
   </div>
 </section>`;
+      case "stats":
+        return `<section class="stats">
+  ${h}
+  <div class="grid narrow">
+    ${(c.items ?? [])
+      .map((i) => `<div><p class="num">${esc(i.title)}</p>${i.body ? `<p class="label">${esc(i.body)}</p>` : ""}</div>`)
+      .join("\n    ")}
+  </div>
+</section>`;
+      case "process":
+        return `<section class="process">
+  ${h}
+  ${c.subheading ? `<p class="lede">${esc(c.subheading)}</p>` : ""}
+  <div class="grid">
+    ${(c.items ?? [])
+      .map(
+        (i, n) =>
+          `<div class="card"><p class="step">${String(n + 1).padStart(2, "0")}</p><h3>${esc(i.title)}</h3>${i.body ? `<p>${esc(i.body)}</p>` : ""}</div>`,
+      )
+      .join("\n    ")}
+  </div>
+</section>`;
+      case "products":
+        return `<section class="products">
+  ${h}
+  ${c.subheading ? `<p class="lede">${esc(c.subheading)}</p>` : ""}
+  <div class="grid">
+    ${(c.items ?? [])
+      .map(
+        (i) =>
+          `<div class="card"><h3>${esc(i.title)}</h3>${i.meta ? `<p class="cost">${esc(i.meta)}</p>` : ""}${i.body ? `<p>${esc(i.body)}</p>` : ""}</div>`,
+      )
+      .join("\n    ")}
+  </div>
+</section>`;
+      case "team":
+        return `<section class="team">
+  ${h}
+  ${c.subheading ? `<p class="lede">${esc(c.subheading)}</p>` : ""}
+  <div class="grid">
+    ${(c.items ?? [])
+      .map(
+        (i) =>
+          `<div class="card"><h3>${esc(i.title)}</h3>${i.meta ? `<p class="role">${esc(i.meta)}</p>` : ""}${i.body ? `<p>${esc(i.body)}</p>` : ""}</div>`,
+      )
+      .join("\n    ")}
+  </div>
+</section>`;
+      case "faq":
+        return `<section class="faq">
+  ${h}
+  <div class="qa">
+    ${(c.items ?? [])
+      .map((i) => `<details><summary>${esc(i.title)}</summary>${i.body ? `<p>${esc(i.body)}</p>` : ""}</details>`)
+      .join("\n    ")}
+  </div>
+</section>`;
+      case "video": {
+        const v = videoSource(c.url);
+        const media =
+          v?.type === "frame"
+            ? `<div class="frame"><iframe src="${esc(v.src)}" title="${esc(c.heading ?? "Video")}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>`
+            : v?.type === "file"
+              ? `<video src="${esc(v.src)}" controls></video>`
+              : "";
+        return `<section class="video">
+  ${h}
+  ${c.body ? `<p class="lede">${esc(c.body)}</p>` : ""}
+  ${media}
+</section>`;
+      }
       default:
         return "";
     }
   };
+
+  const links = navLinks(sections);
+  const nav = links.length
+    ? `<nav class="top"><strong>${esc(site.name)}</strong><div>${links
+        .map((l) => `<a href="#${l.id}">${esc(l.label)}</a>`)
+        .join("")}</div></nav>`
+    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -662,13 +917,34 @@ export function renderSiteHtml(site: { name: string; theme: Theme; brief: Brief 
   .cta { text-align:center; }
   .cta .lede { margin-left:auto; margin-right:auto; }
   .empty { color: var(--muted); font-style: italic; }
+  html { scroll-behavior: smooth; }
+  [id] { scroll-margin-top: 64px; }
+  nav.top { position: sticky; top: 0; z-index: 5; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding: 14px 0; background: var(--bg); border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+  nav.top strong { font-family:${display}; font-size: 18px; }
+  nav.top div { display:flex; gap:18px; flex-wrap:wrap; font-size:14px; }
+  nav.top a { color: var(--muted); text-decoration:none; }
+  nav.top a:hover { color: var(--ink); }
+  .grid.narrow { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .num { font-family:${display}; font-size: 48px; font-weight:600; line-height:1.1; color: var(--accent); margin: 0 0 6px; }
+  .label { color: var(--muted); margin:0; font-size: 15px; }
+  .step { font-family:${display}; font-size: 28px; font-weight:600; color: var(--accent); margin: 0 0 8px; }
+  .cost { font-family:${display}; font-size: 22px; color: var(--accent); margin: 4px 0 10px; }
+  .role { color: var(--accent); font-size: 13px; font-weight:600; margin: 0 0 10px; }
+  .qa { margin-top: 24px; max-width: 720px; }
+  .qa details { border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); padding: 14px 0; }
+  .qa summary { cursor: pointer; font-weight: 600; font-size: 17px; }
+  .qa details p { color: var(--muted); margin: 10px 0 0; }
+  .frame { position: relative; padding-bottom: 56.25%; height: 0; margin-top: 24px; }
+  .frame iframe { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius: var(--radius); }
+  video { width:100%; margin-top: 24px; border-radius: var(--radius); }
   footer.site { padding: 40px 0 60px; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); color: var(--muted); font-size: 13px; }
   @media (max-width: 640px) { section, header.hero { padding: 60px 0; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-${sections.map(block).join("\n")}
+${nav}
+${sections.map((s) => `<div id="${anchorId(s.kind)}">${block(s)}</div>`).join("\n")}
 <footer class="site">© ${new Date().getFullYear()} ${esc(site.name)}</footer>
 </div>
 </body>
