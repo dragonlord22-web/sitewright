@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   ExternalLink,
   Image as ImageIcon,
   Layers,
@@ -33,6 +34,8 @@ import {
 } from "@shared/sitewright";
 
 type Tab = "sections" | "images";
+// On phones only one panel shows at a time. From the lg breakpoint up, all three show.
+type Panel = "assistant" | "preview" | "sections";
 
 const SUGGESTIONS = [
   "Give me ideas for this site",
@@ -65,6 +68,7 @@ export default function Builder() {
   const storageMode = trpc.files.storageMode.useQuery();
 
   const [tab, setTab] = useState<Tab>("sections");
+  const [panel, setPanel] = useState<Panel>("assistant");
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -231,7 +235,7 @@ export default function Builder() {
   const palette = paletteById(site.theme.paletteId);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
       {/* Top bar */}
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border bg-card px-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -274,7 +278,7 @@ export default function Builder() {
 
       <div className="flex min-h-0 flex-1">
         {/* ── Assistant rail ─────────────────────────────────────────────── */}
-        <aside className="flex w-[340px] shrink-0 flex-col border-r border-border bg-card">
+        <aside className={`${panel === "assistant" ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col bg-card lg:flex lg:w-[340px] lg:border-r lg:border-border`}>
           <div className="flex items-center gap-2 border-b border-border px-4 py-3.5">
             <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-primary">
               <Sparkles className="h-3.5 w-3.5" />
@@ -369,7 +373,7 @@ export default function Builder() {
         </aside>
 
         {/* ── Canvas ─────────────────────────────────────────────────────── */}
-        <main className="scroll-thin min-w-0 flex-1 overflow-y-auto bg-shell p-5">
+        <main className={`${panel === "preview" ? "block" : "hidden"} scroll-thin min-w-0 flex-1 overflow-y-auto bg-shell p-3 lg:block lg:p-5`}>
           <div className="mx-auto max-w-[900px]">
             <div className="mb-3 flex items-center justify-between">
               <span className="rounded-full border border-border bg-card px-3 py-1 text-[11px] text-muted-foreground">
@@ -390,7 +394,7 @@ export default function Builder() {
         </main>
 
         {/* ── Right panel ────────────────────────────────────────────────── */}
-        <aside className="flex w-[320px] shrink-0 flex-col border-l border-border bg-card">
+        <aside className={`${panel === "sections" ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col bg-card lg:flex lg:w-[320px] lg:border-l lg:border-border`}>
           <div className="flex shrink-0 border-b border-border">
             <button
               onClick={() => setTab("sections")}
@@ -589,6 +593,29 @@ export default function Builder() {
           </div>
         </aside>
       </div>
+
+      {/* Phone navigation: one panel at a time */}
+      <nav className="flex shrink-0 border-t border-border bg-card lg:hidden" aria-label="Builder panels">
+        {(
+          [
+            { id: "assistant", label: "Assistant", Icon: Sparkles },
+            { id: "preview", label: "Preview", Icon: Eye },
+            { id: "sections", label: "Sections", Icon: Layers },
+          ] as const
+        ).map(({ id: pid, label, Icon }) => (
+          <button
+            key={pid}
+            onClick={() => setPanel(pid)}
+            aria-current={panel === pid ? "page" : undefined}
+            className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
+              panel === pid ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
