@@ -44,18 +44,27 @@ vi.mock("./db", () => ({
   listMessages: vi.fn(),
   addMessage: vi.fn(),
   countSites: vi.fn(),
+  claimLegacySites: vi.fn(),
+  getSiteByIdPrefix: vi.fn(),
 }));
 
 const { sanitizeBasename, appRouter } = await import("./routers");
 const { storageDeleteAnonymous, storagePutUrl, StorageError } = await import("./_core/storage");
 const q = await import("./db");
 
+const USER_ID = "99999999-9999-4999-8999-999999999999";
 const anonymous = { c: {} as never, db: {} as never, user: null };
+const signedIn = {
+  c: {} as never,
+  db: {} as never,
+  user: { id: USER_ID, email: "owner@example.com", name: null, role: "user" as const },
+};
 const SITE_ID = "11111111-1111-4111-8111-111111111111";
 const SECTION_ID = "22222222-2222-4222-8222-222222222222";
 
 const fakeSite = {
   id: SITE_ID,
+  ownerId: USER_ID,
   name: "Harbour Coffee",
   brief: { businessName: "Harbour Coffee", whatItDoes: "Roasts coffee", audience: "locals", tone: "warm", style: "" },
   theme: { paletteId: "ember", bg: "#FBF7F1", ink: "#1C1917", accent: "#C2410C", muted: "#78716C", fontPairing: "serif-sans", radius: 10 },
@@ -83,35 +92,42 @@ describe("sanitizeBasename", () => {
   });
 });
 
-describe("no-accounts shape", () => {
-  it("exposes no auth procedures and no protected surface", () => {
+describe("accounts", () => {
+  it("exposes the auth procedures", () => {
     const procedures = Object.keys(appRouter._def.procedures);
-    expect(procedures).toContain("sites.list");
-    expect(procedures).toContain("sites.create");
-    expect(procedures).toContain("sites.instruct");
-    // The scaffold's client SDK expects an `auth` namespace, so it exists — but
-    // it is inert: `me` is always null and login/signup refuse.
-    expect(procedures).toContain("auth.me");
+    expect(procedures).toEqual(expect.arrayContaining(["auth.me", "auth.login", "auth.signup", "auth.logout"]));
+    expect(procedures).toContain("sites.byRef");
   });
 
-  it("auth.me is always null and login/signup refuse", async () => {
-    const caller = makeCaller(anonymous);
-    await expect(caller.auth.me()).resolves.toBeNull();
-    const err = await caller.auth.login({ email: "a@b.co", password: "x" }).catch((e) => e);
+  it("auth.me is null when signed out and the user when signed in", async () => {
+    await expect(makeCaller(anonymous).auth.me()).resolves.toBeNull();
+    await expect(makeCaller(signedIn).auth.me()).resolves.toMatchObject({ email: "owner@example.com" });
+  });
+
+  it("sites.list needs a signed-in user", async () => {
+    const err = await makeCaller(anonymous).sites.list().catch((e) => e);
     expect(err).toBeInstanceOf(TRPCError);
-    expect((err as TRPCError).code).toBe("PRECONDITION_FAILED");
+    expect((err as TRPCError).code).toBe("UNAUTHORIZED");
   });
 
-  it("sites.list works for an anonymous caller", async () => {
+  it("sites.list returns only the signed-in user's sites", async () => {
     vi.mocked(q.listSites).mockResolvedValueOnce([]);
-    const caller = makeCaller(anonymous);
-    await expect(caller.sites.list()).resolves.toEqual([]);
+    await expect(makeCaller(signedIn).sites.list()).resolves.toEqual([]);
+    expect(q.listSites).toHaveBeenLastCalledWith(USER_ID);
   });
 
-  it("files.uploadUrl is anonymous and passes no ownerId", async () => {
+  it("another user's site looks like it does not exist", async () => {
+    vi.mocked(q.getSite).mockResolvedValueOnce({ ...fakeSite, ownerId: "someone-else" } as never);
+    const err = await makeCaller(signedIn).sites.get({ id: SITE_ID }).catch((e) => e);
+    expect(err).toBeInstanceOf(TRPCError);
+    expect((err as TRPCError).code).toBe("NOT_FOUND");
+  });
+
+  it("files.uploadUrl needs an account and passes no ownerId", async () => {
     vi.mocked(storagePutUrl).mockResolvedValueOnce({ uploadUrl: "https://u", publicPath: "/app-storage/k" });
-    const caller = makeCaller(anonymous);
-    await caller.files.uploadUrl({ name: "a.png", contentType: "image/png" });
+    const denied = await makeCaller(anonymous).files.uploadUrl({ name: "a.png", contentType: "image/png" }).catch((e) => e);
+    expect((denied as TRPCError).code).toBe("UNAUTHORIZED");
+    await makeCaller(signedIn).files.uploadUrl({ name: "a.png", contentType: "image/png" });
     const third = vi.mocked(storagePutUrl).mock.calls.at(-1)?.[2];
     expect(third === undefined || !("ownerId" in third)).toBe(true);
   });
@@ -120,7 +136,7 @@ describe("no-accounts shape", () => {
 describe("sites.get", () => {
   it("returns NOT_FOUND for a site that does not exist", async () => {
     vi.mocked(q.getSite).mockResolvedValueOnce(null as never);
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const err = await caller.sites.get({ id: SITE_ID }).catch((e) => e);
     expect(err).toBeInstanceOf(TRPCError);
     expect((err as TRPCError).code).toBe("NOT_FOUND");
@@ -131,7 +147,7 @@ describe("sites.get", () => {
     vi.mocked(q.listSections).mockResolvedValueOnce([]);
     vi.mocked(q.listAssets).mockResolvedValueOnce([]);
     vi.mocked(q.listMessages).mockResolvedValueOnce([]);
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const out = await caller.sites.get({ id: SITE_ID });
     expect(out.site.name).toBe("Harbour Coffee");
     expect(out.sections).toEqual([]);
@@ -148,7 +164,7 @@ describe("sites.instruct", () => {
     vi.mocked(q.replaceSections).mockResolvedValue([] as never);
     vi.mocked(q.touchSite).mockResolvedValue(undefined as never);
 
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const out = await caller.sites.instruct({ id: SITE_ID, instruction: "add a pricing section" });
 
     expect(out.reply).toMatch(/pricing/i);
@@ -166,7 +182,7 @@ describe("sites.instruct", () => {
     vi.mocked(q.addMessage).mockResolvedValue({} as never);
     vi.mocked(q.touchSite).mockResolvedValue(undefined as never);
 
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const out = await caller.sites.instruct({ id: SITE_ID, instruction: "zzzz qqqq" });
 
     expect(out.reply).toMatch(/didn't change anything/i);
@@ -180,7 +196,7 @@ describe("sites.removeSection", () => {
     vi.mocked(q.listSections).mockResolvedValueOnce([
       { id: SECTION_ID, siteId: SITE_ID, kind: "hero", position: 0, content: {}, createdAt: new Date() },
     ] as never);
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const err = await caller.sites.removeSection({ id: SITE_ID, sectionId: SECTION_ID }).catch((e) => e);
     expect(err).toBeInstanceOf(TRPCError);
     expect((err as TRPCError).code).toBe("BAD_REQUEST");
@@ -193,7 +209,7 @@ describe("sites.addSection", () => {
     vi.mocked(q.listSections).mockResolvedValueOnce([
       { id: SECTION_ID, siteId: SITE_ID, kind: "pricing", position: 0, content: {}, createdAt: new Date() },
     ] as never);
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     const err = await caller.sites.addSection({ id: SITE_ID, kind: "pricing" }).catch((e) => e);
     expect(err).toBeInstanceOf(TRPCError);
     expect((err as TRPCError).code).toBe("CONFLICT");
@@ -207,7 +223,7 @@ describe("sites.removeAsset", () => {
     vi.mocked(storageDeleteAnonymous).mockResolvedValueOnce(true);
     vi.mocked(q.touchSite).mockResolvedValue(undefined as never);
 
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     await expect(caller.sites.removeAsset({ id: SITE_ID, assetId: SECTION_ID })).resolves.toEqual({ ok: true });
     expect(storageDeleteAnonymous).toHaveBeenCalledWith("abc-photo.png");
   });
@@ -218,7 +234,7 @@ describe("sites.removeAsset", () => {
     vi.mocked(storageDeleteAnonymous).mockRejectedValueOnce(new StorageError("boom", "failed"));
     vi.mocked(q.touchSite).mockResolvedValue(undefined as never);
 
-    const caller = makeCaller(anonymous);
+    const caller = makeCaller(signedIn);
     await expect(caller.sites.removeAsset({ id: SITE_ID, assetId: SECTION_ID })).resolves.toEqual({ ok: true });
   });
 });

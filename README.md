@@ -1,6 +1,6 @@
 # Sitewright
 
-An AI website builder: describe your business in plain language and it generates a real, multi-section page you can preview, edit, fill with your own pictures, and export as a single HTML file. No accounts — anyone with the link can build.
+An AI website builder: describe your business in plain language and it generates a real, multi-section page you can preview, edit, fill with your own pictures, and export as a single HTML file. Each person signs up and keeps their own projects.
 
 ---
 
@@ -45,7 +45,8 @@ cp .env.example .env
 | --- | --- | --- |
 | `DATABASE_URL` | **yes** | `postgresql://user:pass@host:5432/dbname`. Add `?sslmode=require` for hosted Postgres. |
 | `JWT_SECRET` | **yes** | Any long random string. `openssl rand -base64 32` |
-| `AUTH_PROVIDER` | **yes** | Set to `none`. This build has no accounts; `none` is what disables the auth flow. |
+| `AUTH_PROVIDER` | **yes** | Set to `local` (email and password accounts). `none` turns accounts off and the builder stops working. |
+| `LEGACY_OWNER_EMAIL` | no | Sites made before accounts existed have no owner. The account with this email claims them on its next visit to the dashboard. |
 | `APP_SLUG` | no | Used to namespace the session cookie. Defaults to `app`. |
 | `PORT` | no | Production port. Defaults to `3000`. |
 | `DB_DRIVER` | no | `tcp` (default, node-postgres pool) or `http` (Neon serverless HTTP). |
@@ -108,7 +109,7 @@ docker build -t sitewright .
 docker run -p 3000:3000 \
   -e DATABASE_URL='postgresql://…' \
   -e JWT_SECRET='…' \
-  -e AUTH_PROVIDER=none \
+  -e AUTH_PROVIDER=local \
   -e NODE_ENV=production \
   sitewright
 ```
@@ -146,7 +147,8 @@ Render, Railway, Fly.io, a VPS — anything that runs Node 20+:
 
 ## Known limits
 
-- No accounts, by design. Every site is visible to anyone who can reach the app, and anyone can edit or delete any site. Put it behind your own access control if that matters.
+- Accounts are email and password only. There is no password reset or email verification yet.
+- Published pages at `/s/<name>-<id>` are public. Everything else needs a login.
 - One page per site. No drag-and-drop — sections reorder with up/down.
 - No image editing beyond upload, caption, and remove.
 - No email, no scheduled jobs, no payments.
@@ -159,7 +161,7 @@ Render, Railway, Fly.io, a VPS — anything that runs Node 20+:
    - `DATABASE_URL` (Neon URL with `?sslmode=require`)
    - `DB_DRIVER` = `http`
    - `JWT_SECRET` (`openssl rand -base64 32`)
-   - `AUTH_PROVIDER` = `none`
+   - `AUTH_PROVIDER` = `local`
    - `OPENAI_API_KEY` (optional)
 4. Deploy. `pnpm build:vercel` builds the SPA and bundles the API into one serverless function (`scripts/build-vercel.mjs`).
 
@@ -168,7 +170,7 @@ Render, Railway, Fly.io, a VPS — anything that runs Node 20+:
 1. Push the repo to GitHub.
 2. In Railway: New Project, Deploy from GitHub repo. The Dockerfile is detected.
 3. Add a PostgreSQL service to the project.
-4. In the app service Variables add: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `JWT_SECRET`, `AUTH_PROVIDER` = `none`, `NODE_ENV` = `production`.
+4. In the app service Variables add: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `JWT_SECRET`, `AUTH_PROVIDER` = `local`, `NODE_ENV` = `production`.
 5. In Settings, Networking, Generate Domain.
 
 Tables are created on every start by `scripts/migrate.mjs`.

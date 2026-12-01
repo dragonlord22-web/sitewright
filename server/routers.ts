@@ -1,13 +1,12 @@
 // ── AGENT-OWNED: tRPC API surface ────────────────────────────────────────────
-// Sitewright ships WITHOUT user accounts (webapp-spec.md §4): publicProcedure
-// only, no ctx.user, no protectedProcedure. The user explicitly chose that
-// anyone with the link can create, edit and delete sites.
+// Sites belong to the signed-in user (sites.owner_id). Only the public page
+// lookup (byRef), the root-site setting and the assistant mode are open to anyone.
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { router, publicProcedure } from "./_core/trpc";
+import { router, publicProcedure, protectedProcedure } from "./_core/trpc";
+import { authProvider, registerLocalUser, AuthError, EmailTakenError } from "./_core/auth";
 import { storageCommit, storageDeleteAnonymous, storagePutUrl, StorageError } from "./_core/storage";
 import * as q from "./db";
-import { env } from "./_core/env";
 import { runAssistant, generateDraft, assistantMode } from "./services/assistant";
 import {
   ALL_KINDS,
@@ -44,17 +43,22 @@ function toDraft(rows: { kind: string; content: SectionContent }[]): DraftSectio
   return rows.map((r) => ({ kind: r.kind as SectionKind, content: r.content }));
 }
 
-async function requireSite(id: string) {
+async function requireSite(id: string, userId: string) {
   const site = await q.getSite(id);
-  if (!site) throw new TRPCError({ code: "NOT_FOUND", message: "That site no longer exists." });
+  // Someone else's site looks the same as a missing one.
+  if (!site || site.ownerId !== userId) throw new TRPCError({ code: "NOT_FOUND", message: "That site no longer exists." });
   return site;
 }
 
 const sitesRouter = router({
-  list: publicProcedure.query(() => q.listSites()),
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const legacy = process.env.LEGACY_OWNER_EMAIL?.trim().toLowerCase();
+    if (legacy && ctx.user.email.toLowerCase() === legacy) await q.claimLegacySites(ctx.user.id);
+    return q.listSites(ctx.user.id);
+  }),
 
-  get: publicProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ input }) => {
-    const site = await requireSite(input.id);
+  get: protectedProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ input, ctx }) => {
+    const site = await requireSite(input.id, ctx.user.id);
     const [sectionRows, assetRows, messageRows] = await Promise.all([
       q.listSections(input.id),
       q.listAssets(input.id),
@@ -64,7 +68,7 @@ const sitesRouter = router({
   }),
 
   // When HOME_SITE is set (a site link ref), the root address shows that site only.
-  homeRef: publicProcedure.query(() => ({ ref: env.config("HOME_SITE", "") })),
+  homeRef: publicProcedure.query(() => ({ ref: process.env.HOME_SITE ?? "" })),
 
   // Public page lookup. ref is a full id, or "<name-slug>-<first 8 id chars>".
   byRef: publicProcedure
@@ -86,12 +90,12 @@ const sitesRouter = router({
     }),
 
   // Create a site from a brief and generate its first draft in one go.
-  create: publicProcedure
+  create: protectedProcedure
     .input(z.object({ brief: briefSchema }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const brief = input.brief as Brief;
       const { draft, mode } = await generateDraft(brief);
-      const site = await q.createSite({ name: draft.name, brief, theme: draft.theme });
+      const site = await q.createSite({ ownerId: ctx.user.id, name: draft.name, brief, theme: draft.theme });
       await q.replaceSections(site.id, draft.sections);
       await q.addMessage(
         site.id,
@@ -103,22 +107,23 @@ const sitesRouter = router({
       return { id: site.id, mode };
     }),
 
-  rename: publicProcedure
+  rename: protectedProcedure
     .input(z.object({ id: z.string().uuid(), name: z.string().min(1).max(120) }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       return q.updateSite(input.id, { name: input.name });
     }),
 
-  remove: publicProcedure.input(z.object({ id: z.string().uuid() })).mutation(async ({ input }) => {
+  remove: protectedProcedure.input(z.object({ id: z.string().uuid() })).mutation(async ({ input, ctx }) => {
+    await requireSite(input.id, ctx.user.id);
     const ok = await q.deleteSite(input.id);
     if (!ok) throw new TRPCError({ code: "NOT_FOUND", message: "That site no longer exists." });
     return { ok: true };
   }),
 
   // Regenerate the whole page from the brief (keeps the site, replaces sections).
-  regenerate: publicProcedure.input(z.object({ id: z.string().uuid() })).mutation(async ({ input }) => {
-    const site = await requireSite(input.id);
+  regenerate: protectedProcedure.input(z.object({ id: z.string().uuid() })).mutation(async ({ input, ctx }) => {
+    const site = await requireSite(input.id, ctx.user.id);
     const { draft, mode } = await generateDraft(site.brief);
     await q.replaceSections(input.id, draft.sections);
     await q.updateSite(input.id, { theme: draft.theme, name: draft.name });
@@ -127,10 +132,10 @@ const sitesRouter = router({
   }),
 
   // The assistant: one instruction in, real edits out.
-  instruct: publicProcedure
+  instruct: protectedProcedure
     .input(z.object({ id: z.string().uuid(), instruction: z.string().min(1).max(2000) }))
-    .mutation(async ({ input }) => {
-      const site = await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      const site = await requireSite(input.id, ctx.user.id);
       const sectionRows = await q.listSections(input.id);
       const current = toDraft(sectionRows);
 
@@ -156,29 +161,29 @@ const sitesRouter = router({
     }),
 
   // Inline edit of one section's content (the fields panel).
-  updateSection: publicProcedure
+  updateSection: protectedProcedure
     .input(z.object({ id: z.string().uuid(), sectionId: z.string().uuid(), content: contentSchema }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const row = await q.updateSectionContent(input.id, input.sectionId, input.content as SectionContent);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "That section no longer exists." });
       await q.touchSite(input.id);
       return row;
     }),
 
-  moveSection: publicProcedure
+  moveSection: protectedProcedure
     .input(z.object({ id: z.string().uuid(), sectionId: z.string().uuid(), direction: z.enum(["up", "down"]) }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const rows = await q.moveSection(input.id, input.sectionId, input.direction);
       await q.touchSite(input.id);
       return rows;
     }),
 
-  addSection: publicProcedure
+  addSection: protectedProcedure
     .input(z.object({ id: z.string().uuid(), kind: z.enum(ALL_KINDS as [SectionKind, ...SectionKind[]]) }))
-    .mutation(async ({ input }) => {
-      const site = await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      const site = await requireSite(input.id, ctx.user.id);
       const rows = await q.listSections(input.id);
       if (rows.some((r) => r.kind === input.kind)) {
         throw new TRPCError({ code: "CONFLICT", message: `This site already has a ${input.kind} section.` });
@@ -191,10 +196,10 @@ const sitesRouter = router({
       return q.listSections(input.id);
     }),
 
-  removeSection: publicProcedure
+  removeSection: protectedProcedure
     .input(z.object({ id: z.string().uuid(), sectionId: z.string().uuid() }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const rows = await q.listSections(input.id);
       if (rows.length <= 1) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "A site needs at least one section." });
@@ -206,7 +211,7 @@ const sitesRouter = router({
     }),
 
   // ── Images ────────────────────────────────────────────────────────────────
-  addAsset: publicProcedure
+  addAsset: protectedProcedure
     .input(
       z.object({
         id: z.string().uuid(),
@@ -216,8 +221,8 @@ const sitesRouter = router({
         size: z.number().optional(),
       }),
     )
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const row = await q.createAsset({
         siteId: input.id,
         url: input.url,
@@ -229,19 +234,19 @@ const sitesRouter = router({
       return row;
     }),
 
-  captionAsset: publicProcedure
+  captionAsset: protectedProcedure
     .input(z.object({ id: z.string().uuid(), assetId: z.string().uuid(), caption: z.string().max(300) }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const row = await q.updateAssetCaption(input.id, input.assetId, input.caption.trim() || null);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "That picture is no longer here." });
       return row;
     }),
 
-  removeAsset: publicProcedure
+  removeAsset: protectedProcedure
     .input(z.object({ id: z.string().uuid(), assetId: z.string().uuid() }))
-    .mutation(async ({ input }) => {
-      await requireSite(input.id);
+    .mutation(async ({ input, ctx }) => {
+      await requireSite(input.id, ctx.user.id);
       const row = await q.deleteAsset(input.id, input.assetId);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "That picture is no longer here." });
       // Best-effort: the object is anonymous, so storageDeleteAnonymous is the
@@ -259,8 +264,8 @@ const sitesRouter = router({
     }),
 
   // Single-file HTML export of the generated page.
-  exportHtml: publicProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ input }) => {
-    const site = await requireSite(input.id);
+  exportHtml: protectedProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ input, ctx }) => {
+    const site = await requireSite(input.id, ctx.user.id);
     const [sectionRows, assetRows] = await Promise.all([q.listSections(input.id), q.listAssets(input.id)]);
     const html = renderSiteHtml(
       { name: site.name, theme: site.theme, brief: site.brief },
@@ -284,7 +289,6 @@ export function sanitizeBasename(name: string): string {
   return ext ? `${stem}.${ext}` : stem;
 }
 
-// Anonymous uploads: no ownerId anywhere (there are no accounts).
 const filesRouter = router({
   // Which upload path this deployment can actually use.
   //
@@ -304,7 +308,7 @@ const filesRouter = router({
   // Inline upload for deployments without object storage. Capped at 2 MB of
   // image data: a data URL lives in a Postgres text column and is re-sent with
   // every page load, so this is for real photos, not print-resolution files.
-  uploadInline: publicProcedure
+  uploadInline: protectedProcedure
     .input(
       z.object({
         name: z.string().min(1).max(200),
@@ -335,7 +339,7 @@ const filesRouter = router({
       };
     }),
 
-  uploadUrl: publicProcedure
+  uploadUrl: protectedProcedure
     .input(z.object({ name: z.string().min(1), contentType: z.string().min(1) }))
     .mutation(async ({ input }) => {
       const key = `${crypto.randomUUID()}-${sanitizeBasename(input.name)}`;
@@ -353,7 +357,7 @@ const filesRouter = router({
       }
     }),
 
-  commit: publicProcedure
+  commit: protectedProcedure
     .input(z.object({ key: z.string().min(1), name: z.string().min(1) }))
     .mutation(async ({ input }) => {
       try {
@@ -370,22 +374,39 @@ const filesRouter = router({
     }),
 });
 
-// The scaffold's client SDK (client/src/_core/useAuth.tsx) expects an `auth`
-// namespace. This app has NO accounts, so `me` is always null and the three
-// mutations refuse plainly rather than pretending to sign anyone in.
+const credentials = z.object({
+  email: z.string().trim().toLowerCase().email().max(200),
+  password: z.string().min(8, "Use at least 8 characters.").max(200),
+});
+
 const authRouter = router({
-  me: publicProcedure.query(() => null),
-  login: publicProcedure
-    .input(z.object({ email: z.string(), password: z.string() }))
-    .mutation(() => {
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This app has no accounts — just start building." });
-    }),
+  me: publicProcedure.query(({ ctx }) => ctx.user),
+
+  login: publicProcedure.input(z.object({ email: z.string(), password: z.string() })).mutation(async ({ input, ctx }) => {
+    try {
+      return await authProvider().login(ctx.c, input.email.trim(), input.password);
+    } catch (e) {
+      if (e instanceof AuthError) throw new TRPCError({ code: "UNAUTHORIZED", message: e.message });
+      throw e;
+    }
+  }),
+
   signup: publicProcedure
-    .input(z.object({ email: z.string(), password: z.string(), name: z.string().optional() }))
-    .mutation(() => {
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This app has no accounts — just start building." });
+    .input(credentials.extend({ name: z.string().trim().max(100).optional() }))
+    .mutation(async ({ input, ctx }) => {
+      try {
+        await registerLocalUser(input.email, input.password, input.name || undefined);
+        return await authProvider().login(ctx.c, input.email, input.password);
+      } catch (e) {
+        if (e instanceof EmailTakenError) throw new TRPCError({ code: "CONFLICT", message: e.message });
+        throw e;
+      }
     }),
-  logout: publicProcedure.mutation(() => ({ ok: true })),
+
+  logout: publicProcedure.mutation(async ({ ctx }) => {
+    await authProvider().logout(ctx.c);
+    return { ok: true };
+  }),
 });
 
 export const appRouter = router({

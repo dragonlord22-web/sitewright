@@ -2,7 +2,7 @@
 // Sitewright has NO accounts (webapp-spec.md §4): every row is shared by every
 // visitor, and the user explicitly accepted that anyone with the link can
 // create, edit and delete sites. There is no owner column to scope by.
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "./_core/db";
 import { assets, messages, sections, sites } from "../drizzle/schema";
 import type { Brief, SectionContent, SectionKind, Theme } from "../shared/sitewright";
@@ -12,8 +12,13 @@ export type SectionRow = typeof sections.$inferSelect;
 export type AssetRow = typeof assets.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 
-export async function listSites() {
-  return db.select().from(sites).orderBy(desc(sites.updatedAt));
+export async function listSites(ownerId: string) {
+  return db.select().from(sites).where(eq(sites.ownerId, ownerId)).orderBy(desc(sites.updatedAt));
+}
+
+// Sites made before accounts existed have no owner. Hand them to one account.
+export async function claimLegacySites(ownerId: string) {
+  await db.update(sites).set({ ownerId }).where(isNull(sites.ownerId));
 }
 
 export async function getSite(id: string) {
@@ -30,10 +35,10 @@ export async function getSiteByIdPrefix(prefix: string) {
   return row ?? null;
 }
 
-export async function createSite(input: { name: string; brief: Brief; theme: Theme }) {
+export async function createSite(input: { ownerId: string; name: string; brief: Brief; theme: Theme }) {
   const [row] = await db
     .insert(sites)
-    .values({ name: input.name, brief: input.brief, theme: input.theme, status: "draft" })
+    .values({ ownerId: input.ownerId, name: input.name, brief: input.brief, theme: input.theme, status: "draft" })
     .returning();
   return row;
 }

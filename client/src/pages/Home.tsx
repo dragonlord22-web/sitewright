@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import { useAuth } from "@/_core/useAuth";
 import { ArrowRight, Sparkles, Image as ImageIcon, Wand2, Layers, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SiteRenderer } from "@/components/SiteRenderer";
@@ -37,9 +38,10 @@ const STEPS = [
   },
 ];
 
-const PROMISES = ["No account needed", "Free to try", "Export as HTML"];
+const PROMISES = ["Free to try", "Saved to your account", "Export as HTML"];
 
 export default function Home() {
+  const { user } = useAuth();
   return (
     <div className="min-h-screen bg-background">
       {/* Nav */}
@@ -52,9 +54,9 @@ export default function Home() {
             <span className="text-[16px] font-semibold tracking-tight">Sitewright</span>
           </Link>
           <nav className="flex items-center gap-2">
-            <Link to="/dashboard">
+            <Link to={user ? "/dashboard" : "/login"}>
               <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground hover:text-foreground">
-                My sites
+                {user ? "My sites" : "Log in"}
               </Button>
             </Link>
             <Link to="/dashboard">

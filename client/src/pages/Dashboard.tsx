@@ -4,6 +4,7 @@ import { ArrowRight, Layers, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/_core/trpc";
+import { useAuth } from "@/_core/useAuth";
 import { PALETTES, TONES, paletteById, type Brief, type Tone } from "@shared/sitewright";
 
 function timeAgo(iso: string | Date) {
@@ -27,6 +28,7 @@ const EMPTY_BRIEF: Brief = {
 
 export default function Dashboard() {
   const [, navigate] = useLocation();
+  const { logout } = useAuth();
   const utils = trpc.useUtils();
   const sites = trpc.sites.list.useQuery();
   const mode = trpc.sites.assistantMode.useQuery();
@@ -67,6 +69,17 @@ export default function Dashboard() {
             <Button size="sm" className="gap-1.5 rounded-full px-4" onClick={() => setOpen(true)}>
               <Plus className="h-3.5 w-3.5" /> New site
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="rounded-full text-muted-foreground hover:text-foreground"
+              onClick={async () => {
+                await logout();
+                navigate("/");
+              }}
+            >
+              Log out
+            </Button>
           </div>
         </div>
       </header>
@@ -76,8 +89,7 @@ export default function Dashboard() {
           <div>
             <h1 className="text-[clamp(26px,3.4vw,34px)] font-semibold tracking-[-0.025em]">Your sites</h1>
             <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-muted-foreground">
-              Pick up where you left off, or start something new. No account needed — anyone with the link can open and
-              edit a site.
+              Pick up where you left off, or start something new. Your sites are saved to your account.
             </p>
           </div>
           {sites.data && sites.data.length > 0 && (

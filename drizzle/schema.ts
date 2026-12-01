@@ -53,8 +53,7 @@ export const files = pgTable(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BUSINESS TABLES — Sitewright. No accounts: every row is shared by every
-// visitor, and there is no owner column anywhere (see webapp-spec.md §4).
+// BUSINESS TABLES — Sitewright. Each site belongs to one account (sites.owner_id).
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Brief, SectionContent, Theme } from "../shared/sitewright";
 
@@ -62,6 +61,8 @@ export const sites = pgTable(
   "sites",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    // Nullable: sites made before accounts existed have no owner until claimed.
+    ownerId: uuid("owner_id").references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     brief: jsonb("brief").$type<Brief>().notNull(),
     theme: jsonb("theme").$type<Theme>().notNull(),
@@ -69,7 +70,7 @@ export const sites = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("sites_created_idx").on(t.createdAt)],
+  (t) => [index("sites_created_idx").on(t.createdAt), index("sites_owner_idx").on(t.ownerId)],
 );
 
 export const sections = pgTable(
